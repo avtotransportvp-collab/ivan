@@ -1,6 +1,8 @@
 import os
 import re
 import io
+import base64
+import ctypes
 import asyncio
 import time
 import queue
@@ -25,6 +27,36 @@ os.environ["TMP"] = TEMP_DIR
 os.environ["TEMP"] = TEMP_DIR
 
 
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def _dpapi_transform(data: bytes, decrypt: bool = False) -> bytes:
+    """Protect a credential with Windows DPAPI for the current Windows user."""
+    if os.name != "nt":
+        raise RuntimeError("Защита пароля DPAPI доступна только в Windows.")
+    source_buffer = ctypes.create_string_buffer(data)
+    source = _DataBlob(len(data), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    target = _DataBlob()
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    if decrypt:
+        ok = crypt32.CryptUnprotectData(
+            ctypes.byref(source), None, None, None, None, 0, ctypes.byref(target)
+        )
+    else:
+        ok = crypt32.CryptProtectData(
+            ctypes.byref(source), "Jarvis Warranty ITSNN", None, None, None, 0,
+            ctypes.byref(target)
+        )
+    if not ok:
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(target.pbData, target.cbData)
+    finally:
+        kernel32.LocalFree(target.pbData)
+
+
 def load_env_file(path: str) -> dict[str, str]:
     data = {}
     if not os.path.exists(path):
@@ -36,13 +68,21 @@ def load_env_file(path: str) -> dict[str, str]:
                 continue
             k, v = line.split("=", 1)
             data[k.strip()] = v.strip()
+    secret = data.get("ITSNN_PASSWORD", "")
+    if secret.startswith("dpapi:v1:"):
+        encrypted = base64.b64decode(secret.removeprefix("dpapi:v1:"), validate=True)
+        data["ITSNN_PASSWORD"] = _dpapi_transform(encrypted, decrypt=True).decode("utf-8")
     return data
 
 
 def save_env_file(path: str, login: str, password: str):
-    with open(path, "w", encoding="utf-8") as f:
+    encrypted = base64.b64encode(_dpapi_transform(password.strip().encode("utf-8"))).decode("ascii")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as f:
         f.write(f"ITSNN_LOGIN={login.strip()}\n")
-        f.write(f"ITSNN_PASSWORD={password.strip()}\n")
+        f.write(f"ITSNN_PASSWORD=dpapi:v1:{encrypted}\n")
+    os.replace(temp_path, path)
 
 
 import cv2
@@ -546,7 +586,7 @@ class JarvisWarrantyApp:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("ДЖАРВИС — Агент гарантии v45.0")
+        self.root.title("ДЖАРВИС — Агент гарантии v46.0")
         self.root.geometry("780x940")
         self.root.minsize(660, 840)
         self.root.configure(bg=self.COLORS["bg"])
@@ -557,7 +597,7 @@ class JarvisWarrantyApp:
         self._build_layout()
         self._load_credentials()
         self._set_status("На связи", self.COLORS["status_idle"])
-        self.log("ДЖАРВИС v45.0 запущен (автоповорот табличек + гарантия по координатам поля + ДСК).")
+        self.log("ДЖАРВИС v46.0 запущен: защита пароля Windows, OCR, ITSNN, ДСК и MAX.")
         self._poll_queue()
 
     def _build_styles(self):
@@ -953,8 +993,15 @@ class JarvisWarrantyApp:
         self.pass_entry.insert(0, env_data.get("ITSNN_PASSWORD") or os.getenv("ITSNN_PASSWORD", ""))
 
     def _save_credentials(self):
-        save_env_file(ENV_FILE, self.login_entry.get().strip(), self.pass_entry.get().strip())
-        self.log("Доступы ITSNN сохранены в C:\\WarrantyAgent\\.env")
+        try:
+            save_env_file(ENV_FILE, self.login_entry.get().strip(), self.pass_entry.get().strip())
+        except Exception as exc:
+            messagebox.showerror(
+                "Не удалось сохранить доступы",
+                f"Пароль не сохранён. Проверьте права Windows и повторите попытку.\\n\\n{exc}",
+            )
+            return
+        self.log("Доступы ITSNN сохранены с защитой Windows DPAPI.")
 
     def _on_vin_change(self, event=None):
         val = normalize_vin_candidate(self.vin_entry.get())
@@ -1112,6 +1159,9 @@ class JarvisWarrantyApp:
             else:
                 self._emit_log("Не удалось получить ответ от GigaChat.")
                 self.ui_queue.put(("status", ("Ошибка ИИ", self.COLORS["status_err"])))
+        except Exception as exc:
+            self._emit_log(f"Ошибка подготовки письма: {exc}")
+            self.ui_queue.put(("status", ("Ошибка письма", self.COLORS["status_err"])))
         finally:
             self.ui_queue.put(("btn_letter", "normal"))
 
@@ -1279,6 +1329,9 @@ class JarvisWarrantyApp:
             res_text = self._run_site_check(vin, login, password)
             if res_text:
                 self.ui_queue.put(("result", res_text))
+        except Exception as exc:
+            self._emit_log(f"Ошибка проверки VIN {vin}: {exc}")
+            self.ui_queue.put(("status", ("Ошибка проверки", self.COLORS["status_err"])))
         finally:
             self.ui_queue.put(("btn_check", "normal"))
 
