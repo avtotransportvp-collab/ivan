@@ -546,7 +546,7 @@ class JarvisWarrantyApp:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("ДЖАРВИС — Агент гарантии v44.0")
+        self.root.title("ДЖАРВИС — Агент гарантии v45.0")
         self.root.geometry("780x940")
         self.root.minsize(660, 840)
         self.root.configure(bg=self.COLORS["bg"])
@@ -557,7 +557,7 @@ class JarvisWarrantyApp:
         self._build_layout()
         self._load_credentials()
         self._set_status("На связи", self.COLORS["status_idle"])
-        self.log("ДЖАРВИС v44.0 запущен (автоповорот табличек + гарантия по координатам поля + ДСК).")
+        self.log("ДЖАРВИС v45.0 запущен (автоповорот табличек + гарантия по координатам поля + ДСК).")
         self._poll_queue()
 
     def _build_styles(self):
