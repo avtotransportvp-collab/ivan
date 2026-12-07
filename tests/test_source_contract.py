@@ -5,7 +5,7 @@ import unittest
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "jarvis_warranty.py"
 
 
-class SafetyContractTests(unittest.TestCase):
+class SafetyAndParserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.text = SOURCE.read_text(encoding="utf-8")
@@ -34,8 +34,14 @@ class SafetyContractTests(unittest.TestCase):
         self.assertNotIn("pass_entry.get", worker)
         self.assertNotIn("keep_giga_var.get", worker)
 
-    def test_dsk_without_end_date_is_not_assumed_active(self):
+    def test_unknown_dsk_end_date_is_not_treated_as_active(self):
         self.assertIn("end_date_obj is not None", self.text)
+        self.assertNotIn("end_date_obj is None) or (end_date_obj >= today)", self.text)
+
+    def test_password_is_dpapi_protected(self):
+        self.assertIn("CryptProtectData", self.text)
+        self.assertIn("dpapi:v1:", self.text)
+        self.assertNotIn('f"ITSNN_PASSWORD={password.strip()}', self.text)
 
     def test_max_sender_does_not_use_screen_coordinates(self):
         sender = ast.get_source_segment(self.text, self.methods["_run_send_to_max"])
