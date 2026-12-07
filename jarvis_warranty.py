@@ -3,6 +3,7 @@ import re
 import io
 import base64
 import ctypes
+from ctypes import wintypes
 import asyncio
 import time
 import queue
@@ -40,6 +41,19 @@ def _dpapi_transform(data: bytes, decrypt: bool = False) -> bytes:
     target = _DataBlob()
     crypt32 = ctypes.windll.crypt32
     kernel32 = ctypes.windll.kernel32
+    crypt32.CryptProtectData.argtypes = [
+        ctypes.POINTER(_DataBlob), wintypes.LPCWSTR, ctypes.POINTER(_DataBlob),
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt32.CryptProtectData.restype = wintypes.BOOL
+    crypt32.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(_DataBlob), ctypes.POINTER(wintypes.LPWSTR),
+        ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
     if decrypt:
         ok = crypt32.CryptUnprotectData(
             ctypes.byref(source), None, None, None, None, 0, ctypes.byref(target)
