@@ -1,0 +1,20 @@
+name: Python checks
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile
+        run: python -m py_compile jarvis_warranty.py
+      - name: Safety contract tests
+        run: python -m unittest discover -s tests -v
